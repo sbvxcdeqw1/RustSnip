@@ -6,7 +6,7 @@
 [Setup]
 AppId={{121948B5-1909-47F2-8798-5610C29E42CB}
 AppName=RustSnip
-AppVersion=0.2.0
+AppVersion=1.0.0
 AppPublisher=RustSnip contributors
 DefaultDirName={localappdata}\Programs\RustSnip
 DisableProgramGroupPage=yes
