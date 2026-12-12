@@ -15,7 +15,7 @@ use windows_sys::core::w;
 use super::{
     app,
     capture::{Snapshot, shade},
-    display::buffered,
+    display::buffered_regions,
     keys::SELECTING,
     preview,
 };
@@ -305,25 +305,21 @@ fn paint(dc: HDC, damage: RECT) {
                 SRCCOPY,
             );
         }
-        shade(dc, damage);
         if let Some(region) = state.selection {
             unsafe {
-                BitBlt(
-                    dc,
-                    region.left,
-                    region.top,
-                    region.right - region.left,
-                    region.bottom - region.top,
-                    state.snapshot.dc,
-                    region.left,
-                    region.top,
-                    SRCCOPY,
-                );
-                let brush = CreateSolidBrush(ACCENT);
-                FrameRect(dc, &region, brush);
-                DeleteObject(brush);
+                let save = SaveDC(dc);
+                if save != 0 {
+                    ExcludeClipRect(dc, region.left, region.top, region.right, region.bottom);
+                    shade(dc, damage);
+                    RestoreDC(dc, save);
+                }
+                SetDCBrushColor(dc, ACCENT);
+                FrameRect(dc, &region, GetStockObject(DC_BRUSH));
             }
-        } else if state.anchor.is_none() {
+        } else {
+            shade(dc, damage);
+        }
+        if state.selection.is_none() && state.anchor.is_none() {
             toolbar(dc, state.bar, state.dpi);
         }
     });
@@ -364,6 +360,28 @@ fn start_drag(window: HWND, p: POINT) {
     }
 }
 
+fn damage_strips(old: RECT, next: RECT) -> [RECT; 4] {
+    let vertical = |a: i32, b: i32| RECT {
+        left: a.min(b) - 1,
+        right: a.max(b) + 1,
+        top: old.top.min(next.top),
+        bottom: old.bottom.max(next.bottom),
+    };
+    let horizontal = |a: i32, b: i32| RECT {
+        left: old.left.min(next.left),
+        right: old.right.max(next.right),
+        top: a.min(b) - 1,
+        bottom: a.max(b) + 1,
+    };
+    let strip = |a, b, area| if a == b { RECT::default() } else { area };
+    [
+        strip(old.left, next.left, vertical(old.left, next.left)),
+        strip(old.right, next.right, vertical(old.right, next.right)),
+        strip(old.top, next.top, horizontal(old.top, next.top)),
+        strip(old.bottom, next.bottom, horizontal(old.bottom, next.bottom)),
+    ]
+}
+
 fn track(window: HWND, p: POINT) -> Option<RECT> {
     SESSION.with_borrow_mut(|state| {
         let state = state.as_mut()?;
@@ -383,9 +401,14 @@ fn track(window: HWND, p: POINT) -> Option<RECT> {
         }
         unsafe {
             if let Some(previous) = state.selection {
-                InvalidateRect(window, &previous, 0);
+                for area in damage_strips(previous, next) {
+                    if area.right > area.left && area.bottom > area.top {
+                        InvalidateRect(window, &area, 0);
+                    }
+                }
+            } else {
+                InvalidateRect(window, &next, 0);
             }
-            InvalidateRect(window, &next, 0);
         }
         state.selection = Some(next);
         Some(next)
@@ -395,7 +418,7 @@ fn track(window: HWND, p: POINT) -> Option<RECT> {
 unsafe extern "system" fn procedure(window: HWND, message: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match message {
         WM_ERASEBKGND => return 1,
-        WM_PAINT => buffered(window, paint),
+        WM_PAINT => buffered_regions(window, paint),
         WM_LBUTTONDOWN => start_drag(window, point(lp)),
         WM_MOUSEMOVE => {
             track(window, point(lp));
@@ -416,6 +439,34 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, wp: WPARAM, lp: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn damage_covers_changed_fill_and_border_in_every_direction() {
+        let anchor = POINT { x: 5, y: 5 };
+        let rect = |x, y| selection(anchor, POINT { x, y }, 12, 12);
+        let shade = |r: RECT, p: POINT| {
+            if !hit(r, p) {
+                0
+            } else if p.x == r.left || p.x == r.right - 1 || p.y == r.top || p.y == r.bottom - 1 {
+                1
+            } else {
+                2
+            }
+        };
+        for old in [rect(1, 1), rect(11, 11), rect(5, 5), rect(4, 8)] {
+            for next in [rect(1, 10), rect(5, 5), rect(8, 3), rect(11, 10)] {
+                let areas = damage_strips(old, next);
+                for x in 0..12 {
+                    for y in 0..12 {
+                        let p = POINT { x, y };
+                        if shade(old, p) != shade(next, p) {
+                            assert!(areas.iter().any(|&a| hit(a, p)));
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn backwards_drag_is_normalized_and_clipped() {

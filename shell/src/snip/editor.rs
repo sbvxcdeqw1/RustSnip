@@ -192,6 +192,11 @@ thread_local! {
     static DOCUMENTS: RefCell<HashMap<usize, Document>> = RefCell::new(HashMap::new());
 }
 
+#[cfg(test)]
+pub(super) fn test_window() -> HWND {
+    DOCUMENTS.with_borrow(|docs| docs.keys().next().copied().unwrap_or(0) as HWND)
+}
+
 fn blend(base: u32, color: u32, alpha: u32) -> u32 {
     let channel = |shift: u32| -> u32 {
         (((base >> shift) & 255) * (255 - alpha) + ((color >> shift) & 255) * alpha + 127) / 255
@@ -512,14 +517,18 @@ fn drag(window: HWND, point: POINT, message: u32) {
         }
         true
     });
+    // Undo may already have cancelled a stroke before the mouse was released.
+    if message == WM_LBUTTONUP && unsafe { GetCapture() } == window {
+        unsafe {
+            ReleaseCapture();
+        }
+    }
     if changed {
         unsafe {
             if message == WM_LBUTTONDOWN {
                 SetCapture(window);
             }
-            if message == WM_LBUTTONUP && GetCapture() == window {
-                ReleaseCapture();
-            }
+
             InvalidateRect(window, null(), 0);
         }
     }

@@ -109,50 +109,6 @@ fn place(image: Image, area: RECT) {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows_sys::Win32::UI::Controls::{BufferedPaintInit, BufferedPaintUnInit};
-
-    #[test]
-    #[ignore = "opens a native preview and editor window"]
-    fn preview_click_opens_a_real_editor() {
-        unsafe {
-            assert!(BufferedPaintInit() >= 0);
-            let instance = GetModuleHandleW(null());
-            editor::register(instance).unwrap();
-            create(instance).unwrap();
-            let image = Image {
-                width: 40,
-                height: 24,
-                pixels: vec![0x00b8_7766; 40 * 24],
-            };
-            place(
-                image,
-                RECT {
-                    left: 0,
-                    top: 0,
-                    right: 800,
-                    bottom: 600,
-                },
-            );
-            let preview = WINDOW_HANDLE.get();
-            assert_ne!(IsWindowVisible(preview), 0);
-            UpdateWindow(preview);
-            SendMessageW(preview, WM_LBUTTONUP, 0, 20 | (20 << 16));
-            assert_eq!(IsWindowVisible(preview), 0);
-            let editor = FindWindowW(w!("RustSnip.Editor"), null());
-            assert!(!editor.is_null());
-            assert_ne!(IsWindowVisible(editor), 0);
-            UpdateWindow(editor);
-            DestroyWindow(editor);
-            DestroyWindow(preview);
-            BufferedPaintUnInit();
-        }
-    }
-}
-
 pub fn hide() {
     take();
 }
@@ -262,4 +218,48 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, wp: WPARAM, lp: 
         _ => return unsafe { DefWindowProcW(window, message, wp, lp) },
     }
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::Controls::{BufferedPaintInit, BufferedPaintUnInit};
+
+    #[test]
+    #[ignore = "opens a native preview and editor window"]
+    fn preview_click_opens_a_real_editor() {
+        unsafe {
+            assert!(BufferedPaintInit() >= 0);
+            let instance = GetModuleHandleW(null());
+            editor::register(instance).unwrap();
+            create(instance).unwrap();
+            let image = Image {
+                width: 40,
+                height: 24,
+                pixels: vec![0x00b8_7766; 40 * 24],
+            };
+            place(
+                image,
+                RECT {
+                    left: 0,
+                    top: 0,
+                    right: 800,
+                    bottom: 600,
+                },
+            );
+            let preview = WINDOW_HANDLE.get();
+            assert_ne!(IsWindowVisible(preview), 0);
+            UpdateWindow(preview);
+            SendMessageW(preview, WM_LBUTTONUP, 0, 20 | (20 << 16));
+            assert_eq!(IsWindowVisible(preview), 0);
+            let editor = editor::test_window();
+            assert!(!editor.is_null());
+            assert_ne!(IsWindowVisible(editor), 0);
+            UpdateWindow(editor);
+            DestroyWindow(editor);
+            DestroyWindow(preview);
+            BufferedPaintUnInit();
+        }
+    }
 }

@@ -122,25 +122,56 @@ pub fn buffered(window: HWND, draw: impl FnOnce(HDC, RECT)) {
     unsafe {
         let mut paint = PAINTSTRUCT::default();
         let dc = BeginPaint(window, &mut paint);
-        if !dc.is_null() && width(paint.rcPaint) > 0 && height(paint.rcPaint) > 0 {
+        buffered_rect(dc, paint.rcPaint, draw);
+        EndPaint(window, &paint);
+    }
+}
+
+// A diagonal drag normally invalidates an L shape. Buffering its bounding
+// box would allocate and shade nearly the whole screen on every mouse move.
+pub fn buffered_regions(window: HWND, draw: impl Fn(HDC, RECT)) {
+    #[repr(C)]
+    #[derive(Default)]
+    struct Bands {
+        header: RGNDATAHEADER,
+        rects: [RECT; 16],
+    }
+    unsafe {
+        let region = CreateRectRgn(0, 0, 0, 0);
+        let mut bands = Bands::default();
+        let split = !region.is_null()
+            && GetUpdateRgn(window, region, 0) == COMPLEXREGION
+            && GetRegionData(region, size_of::<Bands>() as u32, (&raw mut bands).cast()) != 0
+            && (1..=bands.rects.len()).contains(&(bands.header.nCount as usize));
+        DeleteObject(region);
+        let mut paint = PAINTSTRUCT::default();
+        let dc = BeginPaint(window, &mut paint);
+        if split {
+            for &area in &bands.rects[..bands.header.nCount as usize] {
+                buffered_rect(dc, area, &draw);
+            }
+        } else {
+            buffered_rect(dc, paint.rcPaint, draw);
+        }
+        EndPaint(window, &paint);
+    }
+}
+
+fn buffered_rect(dc: HDC, area: RECT, draw: impl FnOnce(HDC, RECT)) {
+    unsafe {
+        if !dc.is_null() && width(area) > 0 && height(area) > 0 {
             let mut offscreen = std::ptr::null_mut();
-            let buffer = BeginBufferedPaint(
-                dc,
-                &paint.rcPaint,
-                BPBF_COMPATIBLEBITMAP,
-                null(),
-                &mut offscreen,
-            );
+            let buffer =
+                BeginBufferedPaint(dc, &area, BPBF_COMPATIBLEBITMAP, null(), &mut offscreen);
             if buffer != 0 && !offscreen.is_null() {
-                draw(offscreen, paint.rcPaint);
+                draw(offscreen, area);
                 EndBufferedPaint(buffer, 1);
             } else {
-                draw(dc, paint.rcPaint);
+                draw(dc, area);
                 if buffer != 0 {
                     EndBufferedPaint(buffer, 0);
                 }
             }
         }
-        EndPaint(window, &paint);
     }
 }

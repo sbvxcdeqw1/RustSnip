@@ -1,8 +1,8 @@
 102 ICON "rust-snip.ico"
 
 1 VERSIONINFO
-FILEVERSION 1,0,0,0
-PRODUCTVERSION 1,0,0,0
+FILEVERSION 1,0,1,0
+PRODUCTVERSION 1,0,1,0
 FILEOS 0x00040004
 FILETYPE 0x00000001
 BEGIN
@@ -12,11 +12,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "RustSnip contributors"
             VALUE "FileDescription", "RustSnip"
-            VALUE "FileVersion", "1.0.0"
+            VALUE "FileVersion", "1.0.1"
             VALUE "InternalName", "RustSnip"
             VALUE "OriginalFilename", "RustSnip.exe"
             VALUE "ProductName", "RustSnip"
-            VALUE "ProductVersion", "1.0.0"
+            VALUE "ProductVersion", "1.0.1"
         END
     END
     BLOCK "VarFileInfo"
